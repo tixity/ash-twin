@@ -13,6 +13,18 @@ cp .env.example .env    # fill in credentials
 TENANT=cca ENV=local npx playwright test
 ```
 
+## Web UI
+
+Local dashboard for picking a project, selecting tests from the registry, firing them, and watching the live log.
+
+```bash
+npm run ui              # dev: api :4321 + vite :5173, open http://localhost:5173
+npm run ui:build        # bundle the frontend to ui/dist
+npm run ui:serve        # production: fastify serves api + bundled ui on :4321
+```
+
+Brand artwork lives in `assets/brand/`. Drop the official SVG lockup over `logo.svg` and the mark over `logo-mark.svg` — the UI reads from the repo, no code change.
+
 ## Layout
 
 - `actors/` — user roles (Admin, Customer, Cashier, Scanner, Organizer)

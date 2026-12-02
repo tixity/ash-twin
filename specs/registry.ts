@@ -88,4 +88,21 @@ export const registry: RegistryEntry[] = [
 
   //  profile edit
   { id: 75, title: 'authenticated member saves profile details change' },
+  { id: 76, title: 'authenticated member changes password and logs back in with the new one' },
+  { id: 77, title: 'profile edit form renders the ___userupdate CSRF token input' },
+  { id: 78, title: 'profile update POST without the form token is rejected' },
+  { id: 79, title: 'profile update POST with a tampered token is rejected' },
+
+  //  web ajax CORS allow-list
+  { id: 81, title: 'web ajax echoes CORS headers for an origin on the allow list' },
+  { id: 82, title: 'web ajax withholds Access-Control-Allow-Origin for an unlisted origin' },
+  { id: 83, title: 'web ajax preflight returns 204 with CORS headers for allowed origin, bare for unlisted' },
+  { id: 84, title: 'web ajax matches origin by exact string (scheme, port, suffix, case all strict)' },
+  { id: 85, title: 'web ajax with an empty allow list emits no Access-Control-Allow-Origin for any origin' },
+
+  //  profile edit arabic
+  { id: 86, title: 'profile update tokenless POST in an Arabic session surfaces the arabic session-expired warning' },
+
+  //  API JSON CORS
+  { id: 88, title: 'API JSON wildcard allow list never combines Access-Control-Allow-Origin: * with Allow-Credentials' },
 ];

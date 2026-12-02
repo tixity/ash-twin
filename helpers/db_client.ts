@@ -69,6 +69,24 @@ export class DbClient {
   }
 
   /**
+   * Writes a flat array of strings PHP-serialized into `configuration.config_value`.
+   * Matches how `area`-type fields (e.g. `web_access_control_allow_origin`) hydrate
+   * into `$_SHOP->*` as arrays once Config::applyConfig() unserialize()s the value.
+   */
+  async overrideConfigArray(field: string, values: string[]): Promise<string | null> {
+    const row = await this.one<{ config_value: string }>(
+      'SELECT config_value FROM configuration WHERE config_field = ?',
+      [field],
+    );
+    await this.execute(
+      'INSERT INTO configuration (config_field, config_value) VALUES (?, ?) ' +
+      'ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)',
+      [field, phpSerializeStringArray(values)],
+    );
+    return row?.config_value ?? null;
+  }
+
+  /**
    * Write a raw PHP-serialized value back to `configuration` — the companion
    * to `overrideConfig` when restoring across fixture scopes.
    */
@@ -275,6 +293,28 @@ export class DbClient {
     await this.execute('UPDATE user SET user_firstname = ? WHERE user_email = ?', [value, email]);
   }
 
+  async userPasswordHash(email: string): Promise<string | null> {
+    const row = await this.one<{ password: string | null }>(
+      `SELECT a.password
+       FROM auth a
+       JOIN user u ON u.user_id = a.user_id
+       WHERE u.user_email = ?
+       LIMIT 1`,
+      [email],
+    );
+    return row?.password ?? null;
+  }
+
+  async setUserPasswordHash(email: string, hash: string): Promise<void> {
+    await this.execute(
+      `UPDATE auth a
+       JOIN user u ON u.user_id = a.user_id
+       SET a.password = ?
+       WHERE u.user_email = ?`,
+      [hash, email],
+    );
+  }
+
   async userMaillist(email: string): Promise<number | null> {
     const row = await this.one<{ user_maillist: number }>(
       'SELECT user_maillist FROM user WHERE user_email = ? LIMIT 1',
@@ -292,6 +332,18 @@ export class DbClient {
 function phpSerialize(value: string | number | boolean): string {
   const s = String(value);
   return `s:${s.length}:"${s}";`;
+}
+
+/**
+ * PHP `serialize()` for a flat `string[]` (numerically-indexed). SquareMaze stores
+ * `area`-type config this way after Config.save() runs it through PHP's native
+ * serialize(). Byte length (not char length) is what PHP writes, so UTF-8 strings
+ * need the byte count — we encode via TextEncoder.
+ */
+function phpSerializeStringArray(values: string[]): string {
+  const encoder = new TextEncoder();
+  const parts = values.map((v, i) => `i:${i};s:${encoder.encode(v).length}:"${v}";`);
+  return `a:${values.length}:{${parts.join('')}}`;
 }
 
 async function withRetry<T>(

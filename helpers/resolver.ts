@@ -14,6 +14,14 @@ import { createDiscount } from '../factories/discount';
 
 const REP_DB_UNIQUE = 'main,sub';
 
+// GA reservation safety: `category_free` counts `free`+`res` (in-cart) seats
+// but `model.seat::reservate()` only grabs `seat_status='free' AND seat_sid IS
+// NULL`. Under parallel workers the counter can read OK while the reservable
+// pool is near zero. When the caller asks for a usable GA category, we re-
+// check the real pool and top it up via CategoryFactory.expand().
+const GA_FREE_SEAT_FLOOR = 20;
+const GA_FREE_SEAT_TOPUP = 100;
+
 function repToDb(rep: EventRep): string {
   return rep === 'unique' ? REP_DB_UNIQUE : rep;
 }
@@ -44,7 +52,7 @@ export class Resolver {
       row = await this.queryEvent('e.event_id = ?', [selector]);
     } else if (typeof selector === 'string') {
       row = await this.queryEvent('e.event_name = ?', [selector]);
-    } else if (typeof selector === 'object' && 'id' in selector && 'title' in selector) {
+    } else if (typeof selector === 'object' && 'id' in selector) {
       row = await this.queryEvent('e.event_id = ?', [selector.id]);
     } else if (typeof selector === 'object') {
       const { where, params, orderBy } = this.buildEventCriteriaWhere(selector as EventCriteria);
@@ -417,10 +425,19 @@ export class Resolver {
     } else if (typeof selector === 'object') {
       const criteria = selector as CategoryCriteria;
       const { where, params } = this.buildCategoryCriteriaWhere(criteria, 'c');
-      row = await this.queryCategory(where || '1=1', params);
+      // When the caller asks for a stocked category, pick the one with the most
+      // headroom; otherwise the newest. `category_free` drifts between tests
+      // (prior cart reservations), so ORDER BY id DESC would often hand back
+      // a GA tier with 0 remaining tickets even though it technically matches
+      // `category_free > 0` at query time.
+      const orderBy = criteria.soldout === false ? 'c.category_free DESC, c.category_id DESC' : 'c.category_id DESC';
+      row = await this.queryCategory(where || '1=1', params, orderBy);
       if (!row && criteria.eventId !== undefined) {
         const built = await this.categoryFactory.build(criteria.eventId, selector as CategoryFactoryInput);
         return built;
+      }
+      if (row && criteria.soldout === false && row.numbering === 'none') {
+        row = await this.ensureGaHeadroom(row);
       }
     } else {
       throw new Error(`Unrecognized category selector: ${JSON.stringify(selector)}`);
@@ -430,7 +447,30 @@ export class Resolver {
     return { ...row, isSeated: row.numbering !== undefined && row.numbering !== 'none' };
   }
 
-  private async queryCategory(where: string, params: unknown[]): Promise<Category | null> {
+  /**
+   * Guarantee the GA category has at least `GA_FREE_SEAT_FLOOR` reservable
+   * rows. Counts `seat_status='free' AND seat_sid IS NULL` (what
+   * `reservate()` grabs) rather than trusting `category_free`. Tops up via
+   * the factory and re-fetches so the returned row carries the new counters.
+   */
+  private async ensureGaHeadroom(row: Category): Promise<Category> {
+    const actualFree = await this.actualFreeGaSeats(row.id);
+    if (actualFree >= GA_FREE_SEAT_FLOOR) return row;
+    await this.categoryFactory.expand(row.id, GA_FREE_SEAT_TOPUP);
+    const fresh = await this.queryCategory('c.category_id = ?', [row.id]);
+    return fresh ?? row;
+  }
+
+  private async actualFreeGaSeats(categoryId: number): Promise<number> {
+    const row = await this.db.one<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM seat
+       WHERE seat_category_id = ? AND seat_status = 'free' AND seat_sid IS NULL`,
+      [categoryId],
+    );
+    return row ? Number(row.n) : 0;
+  }
+
+  private async queryCategory(where: string, params: unknown[], orderBy: string = 'c.category_id DESC'): Promise<Category | null> {
     const sql = `
       SELECT
         c.category_id        AS id,
@@ -449,7 +489,7 @@ export class Resolver {
         c.category_b2b         AS b2bStatus
       FROM category c
       WHERE ${where}
-      ORDER BY c.category_id DESC
+      ORDER BY ${orderBy}
       LIMIT 1
     `;
     return await this.db.one<Category>(sql, params);
@@ -656,6 +696,7 @@ export class Resolver {
       else { parts.push('d.discount_category_id = ?'); params.push(c.categoryId); }
     }
 
+    // Availability check
     if (c.state === 'active') {
       parts.push('(d.discount_begin IS NULL OR d.discount_begin <= NOW())');
       parts.push('(d.discount_end   IS NULL OR d.discount_end   >= NOW())');
@@ -668,6 +709,9 @@ export class Resolver {
       parts.push('d.discount_begin IS NOT NULL');
       parts.push('d.discount_begin > NOW()');
     }
+
+    if (c.autoApply === true)  parts.push("d.discount_promo_type = 'none'");
+    if (c.autoApply === false) parts.push("d.discount_promo_type != 'none'");
 
     return { where: parts.join(' AND '), params };
   }

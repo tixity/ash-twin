@@ -13,7 +13,7 @@ test(72, 'features', async ({ customer, resolver, tenant, db, feedback }) => {
   const creds    = requireTestCustomer(tenant);
   const event    = await resolver.event(events.normal);
   const category = await resolver.category({ eventId: event.id, numbering: 'none', webPublished: true, soldout: false });
-  const d        = await resolver.discount({ eventId: event.id, state: 'active' });
+  const d        = await resolver.discount({ eventId: event.id, state: 'active', autoApply: true });
 
   await customer.login(creds);
   await customer.addToCart(event, category, 1);
@@ -41,7 +41,7 @@ test(73, 'features', async ({ customer, resolver, tenant, db, feedback }) => {
   const creds    = requireTestCustomer(tenant);
   const event    = await resolver.event(events.normal);
   const category = await resolver.category({ eventId: event.id, numbering: 'none', webPublished: true, soldout: false });
-  const d        = await resolver.discount({ eventId: event.id, state: 'expired' });
+  const d        = await resolver.discount({ eventId: event.id, state: 'expired', autoApply: true });
 
   await customer.login(creds);
   await customer.addToCart(event, category, 1);
@@ -69,7 +69,7 @@ test(74, 'features', async ({ customer, resolver, tenant, db, feedback }) => {
   const creds    = requireTestCustomer(tenant);
   const event    = await resolver.event(events.normal);
   const category = await resolver.category({ eventId: event.id, numbering: 'none', webPublished: true, soldout: false });
-  const d        = await resolver.discount({ eventId: event.id, state: 'pending' });
+  const d        = await resolver.discount({ eventId: event.id, state: 'pending', autoApply: true });
 
   await customer.login(creds);
   await customer.addToCart(event, category, 1);

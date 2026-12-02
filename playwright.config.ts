@@ -1,13 +1,18 @@
 import { defineConfig } from '@playwright/test';
 import 'dotenv/config';
+import { loadSettings } from './ui/server/settings';
+
+// Values live in `runs/settings.json`, editable from the UI's Settings tab.
+// Seeded with the defaults in `ui/server/settings.ts::DEFAULTS` on first load.
+const s = loadSettings();
 
 export default defineConfig({
   testDir: './specs',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  workers: 1,
-  timeout: 60_000,
+  retries: process.env.CI ? 2 : s.retries,
+  workers: s.workers,
+  timeout: s.timeout,
   reporter: [
     ['list'],
     ['html', { open: 'never' }],
@@ -16,11 +21,12 @@ export default defineConfig({
   ],
   use: {
     ignoreHTTPSErrors: false,
-    trace: 'on-first-retry',
-    screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
-    actionTimeout: 30_000,
-    navigationTimeout: 60_000,
+    trace:             s.trace,
+    screenshot:        s.screenshot,
+    video:             s.video,
+    actionTimeout:     s.actionTimeout,
+    navigationTimeout: s.navigationTimeout,
+    headless:          !s.headed,
     channel: 'chrome'
   },
   // Every tenant/env combo we want to test is a Playwright project. Running

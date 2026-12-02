@@ -7,3 +7,5 @@ test-results/
 .auth/
 *.log
 .DS_Store
+runs/
+ui/dist/

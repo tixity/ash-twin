@@ -39,6 +39,8 @@ export class CategoryFactory {
       ],
     );
 
+    if (free > 0) await this.insertFreeSeats(eventId, id, free);
+
     return {
       id,
       eventId,
@@ -53,5 +55,46 @@ export class CategoryFactory {
       posStatus: input.posPublished === false ? 0 : 1,
       b2bStatus: input.b2bPublished === true  ? 1 : 0,
     };
+  }
+
+  /**
+   * Top up a GA category with more `free` seats. Used by the resolver when a
+   * matched row's real reservable headroom is below floor — `category_free`
+   * counts `free`+`res` (in-cart) seats, but `model.seat::reservate()` only
+   * grabs rows where `seat_status='free' AND seat_sid IS NULL`, so a counter
+   * of 19 can map to 0 reservable rows under parallel load.
+   */
+  async expand(categoryId: number, additionalSize: number = DEFAULT_SIZE): Promise<void> {
+    if (additionalSize <= 0) return;
+
+    const row = await this.db.one<{ eventId: number; numbering: string | null }>(
+      `SELECT category_event_id AS eventId, category_numbering AS numbering
+       FROM category WHERE category_id = ?`,
+      [categoryId],
+    );
+    if (!row) throw new Error(`Category ${categoryId} not found, cannot expand`);
+    if (row.numbering && row.numbering !== 'none') {
+      throw new Error(`CategoryFactory.expand is GA-only; category ${categoryId} is seated ('${row.numbering}')`);
+    }
+
+    await this.insertFreeSeats(row.eventId, categoryId, additionalSize);
+
+    await this.db.execute(
+      `UPDATE category SET category_size = category_size + ?, category_free = category_free + ?
+       WHERE category_id = ?`,
+      [additionalSize, additionalSize, categoryId],
+    );
+    await this.db.execute(
+      `UPDATE event SET event_total = event_total + ?, event_free = event_free + ?
+       WHERE event_id = ?`,
+      [additionalSize, additionalSize, row.eventId],
+    );
+  }
+
+  private async insertFreeSeats(eventId: number, categoryId: number, count: number): Promise<void> {
+    const rows = Array.from({ length: count }, () => `(${eventId}, ${categoryId}, 'free')`).join(',');
+    await this.db.execute(
+      `INSERT INTO seat (seat_event_id, seat_category_id, seat_status) VALUES ${rows}`,
+    );
   }
 }
